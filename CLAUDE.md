@@ -8,9 +8,11 @@ This is a Cloudflare Workers project using the Hono web framework. The applicati
 
 ## Commands
 
-- `npm run dev` - Start local development server (uses wrangler)
-- `npm run deploy` - Deploy to Cloudflare Workers (with minification)
-- `npm run cf-typegen` - Generate TypeScript types from wrangler config (creates `CloudflareBindings` interface)
+- `bun run dev` - Start local development server (uses wrangler)
+- `bun run deploy` - Deploy to Cloudflare Workers (with minification)
+- `bun run cf-typegen` - Generate TypeScript types from wrangler config (creates `CloudflareBindings` interface)
+- `bun run lint` - Check for linting/formatting issues
+- `bun run lint:fix` - Auto-fix linting/formatting issues
 
 ## Architecture
 
@@ -29,3 +31,10 @@ const app = new Hono<{ Bindings: CloudflareBindings }>()
 ## JSX
 
 TSConfig is set up for Hono's JSX (`jsxImportSource: "hono/jsx"`). Use `.tsx` extension for files with JSX.
+
+## Code Quality
+
+Always run linting after making code changes:
+
+- `bun run lint` - Check for linting/formatting issues
+- `bun run lint:fix` - Auto-fix linting/formatting issues
