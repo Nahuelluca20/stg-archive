@@ -38,3 +38,35 @@ Always run linting after making code changes:
 
 - `bun run lint` - Check for linting/formatting issues
 - `bun run lint:fix` - Auto-fix linting/formatting issues
+
+## Testing
+
+Uses **Vitest** with `@cloudflare/vitest-pool-workers`. Tests run in the actual Workers runtime.
+
+### Commands
+
+- `bun test` - Run all tests once
+- `bun test:watch` - Run tests in watch mode
+
+### Where to Write Tests
+
+Colocate tests with source files using `.test.ts` extension:
+
+- `src/index.ts` → `src/index.test.ts`
+- `src/routes/posts.ts` → `src/routes/posts.test.ts`
+
+### How to Write Tests
+
+```ts
+import { describe, it, expect } from "vitest";
+import app from "./index";
+
+describe("GET /", () => {
+  it("should return 200", async () => {
+    const res = await app.request("/");
+    expect(res.status).toBe(200);
+  });
+});
+```
+
+For tests with Cloudflare bindings (KV, R2, D1), use `SELF` from `cloudflare:test` and update types in `test/env.d.ts`.
