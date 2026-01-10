@@ -17,6 +17,7 @@
 		"prepare": "husky"
 	},
 	"dependencies": {
+		"better-auth": "^1.4.10",
 		"drizzle-orm": "^0.45.1",
 		"hono": "^4.11.3"
 	},
