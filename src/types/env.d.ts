@@ -1,3 +1,5 @@
+import type { AuthOrganization, AuthUser, Role } from "./auth";
+
 // Extend CloudflareBindings with secrets (not included in wrangler generated types)
 declare global {
 	interface CloudflareBindings {
@@ -6,4 +8,11 @@ declare global {
 }
 
 // Shared Hono environment type for routes
-export type HonoEnv = { Bindings: CloudflareBindings };
+export type HonoEnv = {
+	Bindings: CloudflareBindings;
+	Variables: {
+		user: AuthUser;
+		organization: AuthOrganization | null;
+		role: Role | null;
+	};
+};
