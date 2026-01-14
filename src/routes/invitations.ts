@@ -8,6 +8,15 @@ import type { HonoEnv } from "../types/env";
 
 const MIN_PASSWORD_LENGTH = 8;
 
+function createCookieHeaders(responseHeaders: Headers): Headers {
+	const headers = new Headers();
+	const setCookie = responseHeaders.get("set-cookie");
+	if (setCookie) {
+		headers.set("cookie", setCookie);
+	}
+	return headers;
+}
+
 interface ErrorResponse {
 	code: string;
 	message: string;
@@ -145,53 +154,68 @@ invitationRoutes.post("/:token/accept", async (c) => {
 	}
 
 	try {
+		// Step 1: Create user account
 		const signUpResponse = await auth.api.signUpEmail({
 			body: {
 				email: invitationData.email,
 				password: body.password,
 				name: body.name,
 			},
+			asResponse: true,
 		});
 
-		if (!signUpResponse?.user) {
+		if (!signUpResponse.ok) {
 			return c.json(
 				errorResponse("SIGNUP_FAILED", "Failed to create account"),
 				500,
 			);
 		}
 
+		// Step 2: Accept invitation with session cookie from signUp
+		const signUpCookies = createCookieHeaders(signUpResponse.headers);
 		await auth.api.acceptInvitation({
 			body: { invitationId: invitationData.id },
-			headers: c.req.raw.headers,
+			headers: signUpCookies,
 		});
 
+		// Step 3: Sign in (creates fresh session for response)
 		const signInResponse = await auth.api.signInEmail({
 			body: {
 				email: invitationData.email,
 				password: body.password,
 			},
+			asResponse: true,
 		});
 
-		if (signInResponse?.session) {
-			await auth.api.setActiveOrganization({
-				body: { organizationId: invitationData.organizationId },
-				headers: c.req.raw.headers,
-			});
-		}
+		// Step 4: Set active organization with session cookie from signIn
+		const signInCookies = createCookieHeaders(signInResponse.headers);
+		await auth.api.setActiveOrganization({
+			body: { organizationId: invitationData.organizationId },
+			headers: signInCookies,
+		});
 
+		// Step 5: Send welcome email
 		const emailConfig = getEmailConfig(c.env);
 		if (emailConfig) {
 			await sendWelcome(emailConfig, invitationData.email, body.name);
 		}
 
-		const responseHeaders =
-			signInResponse?.headers ??
-			new Headers({ "Content-Type": "application/json" });
+		// Step 6: Parse signIn response and return with session cookie
+		const signInData = (await signInResponse.clone().json()) as {
+			user?: { id: string; email: string; name: string };
+		};
+
+		const responseHeaders = new Headers();
+		const sessionCookie = signInResponse.headers.get("set-cookie");
+		if (sessionCookie) {
+			responseHeaders.set("set-cookie", sessionCookie);
+		}
+		responseHeaders.set("content-type", "application/json");
 
 		return new Response(
 			JSON.stringify({
 				success: true,
-				user: signInResponse?.user,
+				user: signInData.user,
 				organization: {
 					id: invitationData.organizationId,
 					name: invitationData.organizationName,
