@@ -4,6 +4,9 @@ import type { AuthOrganization, AuthUser, Role } from "./auth";
 declare global {
 	interface CloudflareBindings {
 		AUTH_SECRET: string;
+		RESEND_API_KEY: string;
+		FRONTEND_URL: string;
+		FROM_EMAIL?: string;
 	}
 }
 

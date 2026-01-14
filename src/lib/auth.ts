@@ -2,9 +2,11 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization } from "better-auth/plugins";
 import { createDb } from "../db/client";
+import { getEmailConfig, sendInvitation } from "../services/email";
 
 export function createAuth(env: CloudflareBindings) {
 	const db = createDb(env.DB);
+	const emailConfig = getEmailConfig(env);
 
 	return betterAuth({
 		database: drizzleAdapter(db, {
@@ -26,6 +28,18 @@ export function createAuth(env: CloudflareBindings) {
 		plugins: [
 			organization({
 				allowUserToCreateOrganization: false,
+				invitationExpiresIn: 60 * 60 * 24 * 7, // 7 days
+				async sendInvitationEmail(data) {
+					if (emailConfig) {
+						const inviteUrl = `${env.FRONTEND_URL}/accept-invitation/${data.id}`;
+						await sendInvitation(
+							emailConfig,
+							data.email,
+							data.organization.name,
+							inviteUrl,
+						);
+					}
+				},
 			}),
 		],
 	});

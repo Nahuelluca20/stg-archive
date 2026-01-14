@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import authRoutes from "./routes/auth";
+import invitationRoutes from "./routes/invitations";
 import type { HonoEnv } from "./types/env";
 
 const app = new Hono<HonoEnv>();
@@ -16,6 +17,9 @@ app.use(
 
 // Mount auth routes
 app.route("/api/auth", authRoutes);
+
+// Mount invitation routes
+app.route("/api/invitations", invitationRoutes);
 
 app.get("/", (c) => {
 	return c.text("Hello Hono!");
