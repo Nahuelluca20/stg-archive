@@ -14,6 +14,7 @@ export function createAuth(env: CloudflareBindings) {
 		}),
 		secret: env.AUTH_SECRET,
 		baseURL: env.AUTH_URL,
+		trustedOrigins: [env.FRONTEND_URL || "http://localhost:5173"],
 		emailAndPassword: {
 			enabled: true,
 		},

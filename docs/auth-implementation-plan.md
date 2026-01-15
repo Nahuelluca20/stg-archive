@@ -238,7 +238,7 @@ app.delete('/api/reservations/:id', requireRole('admin'), deleteHandler)
 2. ✅ **Install Better Auth**: Configured with Drizzle adapter + organization plugin
 3. ✅ **Auth Routes**: Better Auth handles all `/api/auth/*` endpoints automatically
 4. ✅ **Middleware**: requireAuth, requireOrg, requireRole
-5. **Invitation System**: Admin creates employee -> email with setup link (pending)
+5. ✅ **Invitation System**: Admin creates employee -> email with setup link 
 6. **Member Management**: Use Better Auth organization plugin endpoints (pending)
 7. **Data Isolation**: Add org_id to reservations, update all queries (pending)
 8. **Resend Integration**: Invitation and password reset emails (pending)
