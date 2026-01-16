@@ -14,116 +14,130 @@ Multi-tenant authentication system for Cloudflare Workers + Hono.
 
 ## Implementation Steps
 
-### Step 1: Install Dependencies
+### Step 1: Install Dependencies ✅
 
 ```bash
-bun add better-auth better-auth-cloudflare kysely kysely-d1 resend
+bun add better-auth
 ```
 
-**Files to modify:**
+> **Note:** Better Auth includes a built-in Drizzle adapter. No need for kysely.
+
+**Files modified:**
 - `package.json`
 
 ---
 
-### Step 2: Create D1 Database
+### Step 2: Create D1 Database ✅
 
 ```bash
 bunx wrangler d1 create stg-archive-db
 ```
 
-**Files to modify:**
-- `wrangler.jsonc` - Add D1 binding
+**Files modified:**
+- `wrangler.jsonc` - D1 binding + nodejs_compat flag
 
 ```jsonc
 {
+  "compatibility_date": "2025-12-10",
+  "compatibility_flags": ["nodejs_compat"],
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "stg-archive-db",
-      "database_id": "<generated-id>"
+      "database_id": "026eec72-3209-494f-be07-b4e4d1f4803d",
+      "migrations_dir": "db/migrations"
     }
-  ]
+  ],
+  "vars": {
+    "AUTH_URL": "http://localhost:8787"
+  }
 }
 ```
 
+> **Important:** `nodejs_compat` flag is required for Better Auth.
+
 ---
 
-### Step 3: Create Database Schema
+### Step 3: Create Database Schema ✅
 
-**Files to create:**
-- `src/db/schema.sql`
+> **Note:** Using Drizzle ORM with Better Auth conventions. Tables use singular names and integer timestamps.
 
-```sql
--- Organizations (Tenants)
-CREATE TABLE organizations (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    slug TEXT UNIQUE NOT NULL,
-    created_at TEXT DEFAULT (datetime('now')),
-    updated_at TEXT DEFAULT (datetime('now'))
-);
+**Files created:**
+- `src/db/schema/user.ts`
+- `src/db/schema/session.ts`
+- `src/db/schema/account.ts`
+- `src/db/schema/verification.ts`
+- `src/db/schema/organization.ts`
+- `src/db/schema/member.ts`
+- `src/db/schema/invitation.ts`
+- `src/db/schema/index.ts`
 
--- Users
-CREATE TABLE users (
-    id TEXT PRIMARY KEY,
-    email TEXT UNIQUE NOT NULL,
-    email_verified INTEGER DEFAULT 0,
-    password_hash TEXT NOT NULL,
-    name TEXT,
-    created_at TEXT DEFAULT (datetime('now'))
-);
+**Schema (Drizzle generates SQL migrations):**
 
--- Organization Members
-CREATE TABLE organization_members (
-    id TEXT PRIMARY KEY,
-    organization_id TEXT NOT NULL REFERENCES organizations(id),
-    user_id TEXT NOT NULL REFERENCES users(id),
-    role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
-    created_at TEXT DEFAULT (datetime('now')),
-    UNIQUE (organization_id, user_id)
-);
+```typescript
+// user.ts - Better Auth core
+export const user = sqliteTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: integer("emailVerified", { mode: "boolean" }).notNull().default(false),
+  image: text("image"),
+  createdAt: integer("createdAt", { mode: "timestamp" }).notNull(),
+  updatedAt: integer("updatedAt", { mode: "timestamp" }).notNull(),
+});
 
--- Sessions
-CREATE TABLE sessions (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id),
-    organization_id TEXT REFERENCES organizations(id),
-    expires_at TEXT NOT NULL,
-    created_at TEXT DEFAULT (datetime('now'))
-);
+// session.ts - Better Auth core
+export const session = sqliteTable("session", {
+  id: text("id").primaryKey(),
+  expiresAt: integer("expiresAt", { mode: "timestamp" }).notNull(),
+  token: text("token").notNull().unique(),
+  ipAddress: text("ipAddress"),
+  userAgent: text("userAgent"),
+  userId: text("userId").notNull().references(() => user.id, { onDelete: "cascade" }),
+  createdAt: integer("createdAt", { mode: "timestamp" }).notNull(),
+  updatedAt: integer("updatedAt", { mode: "timestamp" }).notNull(),
+  activeOrganizationId: text("activeOrganizationId"),
+});
 
--- Invitations
-CREATE TABLE invitations (
-    id TEXT PRIMARY KEY,
-    organization_id TEXT NOT NULL REFERENCES organizations(id),
-    email TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
-    token TEXT UNIQUE NOT NULL,
-    expires_at TEXT NOT NULL,
-    created_by TEXT NOT NULL REFERENCES users(id),
-    accepted_at TEXT
-);
+// account.ts - Better Auth (credentials/OAuth)
+export const account = sqliteTable("account", {
+  id: text("id").primaryKey(),
+  accountId: text("accountId").notNull(),
+  providerId: text("providerId").notNull(),
+  userId: text("userId").notNull().references(() => user.id, { onDelete: "cascade" }),
+  password: text("password"),
+  // ... other OAuth fields
+  createdAt: integer("createdAt", { mode: "timestamp" }).notNull(),
+  updatedAt: integer("updatedAt", { mode: "timestamp" }).notNull(),
+});
 
--- Password Reset Tokens
-CREATE TABLE password_reset_tokens (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id),
-    token_hash TEXT UNIQUE NOT NULL,
-    expires_at TEXT NOT NULL,
-    used_at TEXT
-);
+// verification.ts - Better Auth (email verification, password reset)
+export const verification = sqliteTable("verification", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull(),
+  value: text("value").notNull(),
+  expiresAt: integer("expiresAt", { mode: "timestamp" }).notNull(),
+  createdAt: integer("createdAt", { mode: "timestamp" }),
+  updatedAt: integer("updatedAt", { mode: "timestamp" }),
+});
 
--- Indexes
-CREATE INDEX idx_users_email ON users(email);
-CREATE INDEX idx_org_members_org ON organization_members(organization_id);
-CREATE INDEX idx_org_members_user ON organization_members(user_id);
-CREATE INDEX idx_sessions_user ON sessions(user_id);
-CREATE INDEX idx_invitations_token ON invitations(token);
+// invitation.ts - Better Auth organization plugin
+export const invitation = sqliteTable("invitation", {
+  id: text("id").primaryKey(),
+  organizationId: text("organizationId").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  role: text("role"),
+  status: text("status").notNull(),
+  expiresAt: integer("expiresAt", { mode: "timestamp" }).notNull(),
+  inviterId: text("inviterId").notNull().references(() => user.id, { onDelete: "cascade" }),
+  createdAt: integer("createdAt", { mode: "timestamp" }).notNull(),
+});
 ```
 
-**Run migration:**
+**Generate and run migrations:**
 ```bash
-bunx wrangler d1 execute stg-archive-db --local --file=src/db/schema.sql
+bun run db:generate
+bun run db:migrate:local
 ```
 
 ---
@@ -156,16 +170,38 @@ export interface AuthSession {
 
 ---
 
-### Step 5: Configure Better Auth Service
+### Step 5: Configure Better Auth Service ✅
 
-**Files to create:**
-- `src/services/auth.ts`
+**Files created:**
+- `src/lib/auth.ts`
 
-Configure Better Auth with:
-- D1 database adapter (kysely-d1)
-- Email + password provider
-- Session management
-- Organization plugin
+```typescript
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { organization } from "better-auth/plugins";
+import { createDb } from "../db/client";
+
+export function createAuth(env: CloudflareBindings) {
+  const db = createDb(env.DB);
+
+  return betterAuth({
+    database: drizzleAdapter(db, { provider: "sqlite" }),
+    secret: env.AUTH_SECRET,
+    baseURL: env.AUTH_URL,
+    emailAndPassword: { enabled: true },
+    session: {
+      expiresIn: 60 * 60 * 24 * 7, // 7 days
+      updateAge: 60 * 60 * 24,
+      cookieCache: { enabled: true, maxAge: 60 * 5 },
+    },
+    plugins: [
+      organization({ allowUserToCreateOrganization: false }),
+    ],
+  });
+}
+```
+
+> **Important:** Auth instance must be created within request context (Cloudflare Workers constraint).
 
 ---
 
@@ -198,18 +234,37 @@ Implement:
 
 ---
 
-### Step 8: Create Auth Routes
+### Step 8: Create Auth Routes ✅
 
-**Files to create:**
+**Files created:**
 - `src/routes/auth.ts`
+
+```typescript
+import { Hono } from "hono";
+import { createAuth } from "../lib/auth";
+import type { HonoEnv } from "../types/env";
+
+const authRoutes = new Hono<HonoEnv>();
+
+authRoutes.on(["GET", "POST"], "/*", async (c) => {
+  const auth = createAuth(c.env);
+  return auth.handler(c.req.raw);
+});
+
+export default authRoutes;
+```
+
+**Better Auth provides these endpoints automatically:**
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/auth/login` | POST | Email + password login |
-| `/api/auth/logout` | POST | End session |
-| `/api/auth/me` | GET | Get current user + org |
-| `/api/auth/forgot-password` | POST | Request reset email |
+| `/api/auth/sign-up/email` | POST | Register with email + password |
+| `/api/auth/sign-in/email` | POST | Email + password login |
+| `/api/auth/sign-out` | POST | End session |
+| `/api/auth/get-session` | GET | Get current user + org |
+| `/api/auth/forget-password` | POST | Request reset email |
 | `/api/auth/reset-password` | POST | Reset with token |
+| `/api/auth/organization/*` | Various | Organization management |
 
 ---
 
@@ -258,35 +313,34 @@ Implement: 5 login attempts per 15 minutes per IP.
 
 ---
 
-### Step 12: Mount Routes in Main App
+### Step 12: Mount Routes in Main App ✅
 
-**Files to modify:**
+**Files modified:**
 - `src/index.ts`
 
 ```typescript
-import { Hono } from 'hono'
-import { requireAuth, requireOrg, requireRole } from './middleware/auth'
-import authRoutes from './routes/auth'
-import orgRoutes from './routes/org'
-import invitationRoutes from './routes/invitations'
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import authRoutes from "./routes/auth";
+import type { HonoEnv } from "./types/env";
 
-const app = new Hono<{ Bindings: CloudflareBindings }>()
+const app = new Hono<HonoEnv>();
 
-// Public routes
-app.route('/api/auth', authRoutes)
-app.route('/api/invitations', invitationRoutes)
+// CORS for React frontend
+app.use("/api/*", cors({
+  origin: ["http://localhost:5173"],
+  credentials: true,
+}));
 
-// Protected routes
-app.use('/api/org/*', requireAuth, requireOrg)
-app.use('/api/org/members/*', requireRole('admin'))
-app.route('/api/org', orgRoutes)
+// Auth routes (Better Auth handles all endpoints)
+app.route("/api/auth", authRoutes);
 
-// Reservation routes (existing) - add protection
-app.use('/api/reservations/*', requireAuth, requireOrg)
-app.delete('/api/reservations/:id', requireRole('admin'))
+app.get("/", (c) => c.text("Hello Hono!"));
 
-export default app
+export default app;
 ```
+
+> **Note:** Additional middleware (requireAuth, requireOrg, requireRole) and protected routes will be added in future steps.
 
 ---
 
@@ -323,9 +377,16 @@ bunx wrangler d1 execute stg-archive-db --local --command="..."
 
 ### Step 15: Add Wrangler Secrets
 
+**For local development:**
+Create `.dev.vars` file (gitignored):
+```
+AUTH_SECRET=your-development-secret-at-least-32-characters-long
+```
+
+**For production:**
 ```bash
-bunx wrangler secret put RESEND_API_KEY
-bunx wrangler secret put SESSION_SECRET
+bunx wrangler secret put AUTH_SECRET
+bunx wrangler secret put RESEND_API_KEY  # (when email is implemented)
 ```
 
 ---
@@ -353,23 +414,31 @@ bunx wrangler secret put SESSION_SECRET
 
 ```
 src/
-├── index.ts
+├── index.ts                 # Main app + CORS + route mounting ✅
 ├── db/
-│   └── schema.sql
-├── middleware/
-│   ├── auth.ts
-│   └── rate-limit.ts
+│   ├── client.ts            # Drizzle client factory ✅
+│   └── schema/
+│       ├── index.ts         # Schema exports ✅
+│       ├── user.ts          # User table ✅
+│       ├── session.ts       # Session table ✅
+│       ├── account.ts       # Account table ✅
+│       ├── verification.ts  # Verification table ✅
+│       ├── organization.ts  # Organization table ✅
+│       ├── member.ts        # Member table ✅
+│       └── invitation.ts    # Invitation table ✅
+├── lib/
+│   └── auth.ts              # Better Auth configuration ✅
 ├── routes/
-│   ├── auth.ts
-│   ├── org.ts
-│   └── invitations.ts
+│   └── auth.ts              # Better Auth route handler ✅
+├── middleware/
+│   ├── auth.ts              # requireAuth, requireOrg, requireRole (pending)
+│   └── rate-limit.ts        # Login rate limiting (pending)
 ├── services/
-│   ├── auth.ts
-│   └── email.ts
+│   └── email.ts             # Resend integration (pending)
 └── types/
-    └── auth.ts
+    └── env.d.ts             # HonoEnv, CloudflareBindings extension ✅
 scripts/
-└── seed-admin.ts
+└── seed-admin.ts            # (pending)
 ```
 
 ---

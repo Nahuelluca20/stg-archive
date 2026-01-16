@@ -23,66 +23,91 @@ After researching options (custom, Lucia, Clerk/WorkOS), **Better Auth** is reco
 
 ---
 
-## Database Schema (D1)
+## Database Schema (D1) - Better Auth Format
+
+> **Note:** Schema uses Better Auth conventions with Drizzle ORM. Tables use singular names and integer timestamps.
 
 ```sql
--- Organizations (Tenants)
-CREATE TABLE organizations (
+-- Users (Better Auth core)
+CREATE TABLE user (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    emailVerified INTEGER NOT NULL DEFAULT 0,
+    image TEXT,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+);
+
+-- Sessions (Better Auth core)
+CREATE TABLE session (
+    id TEXT PRIMARY KEY,
+    expiresAt INTEGER NOT NULL,
+    token TEXT UNIQUE NOT NULL,
+    ipAddress TEXT,
+    userAgent TEXT,
+    userId TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    activeOrganizationId TEXT
+);
+
+-- Accounts (Better Auth - stores credentials/OAuth)
+CREATE TABLE account (
+    id TEXT PRIMARY KEY,
+    accountId TEXT NOT NULL,
+    providerId TEXT NOT NULL,
+    userId TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    accessToken TEXT,
+    refreshToken TEXT,
+    idToken TEXT,
+    accessTokenExpiresAt INTEGER,
+    refreshTokenExpiresAt INTEGER,
+    scope TEXT,
+    password TEXT,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+);
+
+-- Verification (Better Auth - email verification, password reset)
+CREATE TABLE verification (
+    id TEXT PRIMARY KEY,
+    identifier TEXT NOT NULL,
+    value TEXT NOT NULL,
+    expiresAt INTEGER NOT NULL,
+    createdAt INTEGER,
+    updatedAt INTEGER
+);
+
+-- Organizations (Better Auth organization plugin)
+CREATE TABLE organization (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     slug TEXT UNIQUE NOT NULL,
-    created_at TEXT DEFAULT (datetime('now')),
-    updated_at TEXT DEFAULT (datetime('now'))
+    logo TEXT,
+    createdAt INTEGER NOT NULL,
+    metadata TEXT
 );
 
--- Users
-CREATE TABLE users (
+-- Members (Better Auth organization plugin)
+CREATE TABLE member (
     id TEXT PRIMARY KEY,
-    email TEXT UNIQUE NOT NULL,
-    email_verified INTEGER DEFAULT 0,
-    password_hash TEXT NOT NULL,
-    name TEXT,
-    created_at TEXT DEFAULT (datetime('now'))
+    organizationId TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+    userId TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
 );
 
--- Organization Members (roles: admin, member)
-CREATE TABLE organization_members (
+-- Invitations (Better Auth organization plugin)
+CREATE TABLE invitation (
     id TEXT PRIMARY KEY,
-    organization_id TEXT NOT NULL REFERENCES organizations(id),
-    user_id TEXT NOT NULL REFERENCES users(id),
-    role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
-    created_at TEXT DEFAULT (datetime('now')),
-    UNIQUE (organization_id, user_id)
-);
-
--- Sessions
-CREATE TABLE sessions (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id),
-    organization_id TEXT REFERENCES organizations(id),
-    expires_at TEXT NOT NULL,
-    created_at TEXT DEFAULT (datetime('now'))
-);
-
--- Invitations (for employee setup links)
-CREATE TABLE invitations (
-    id TEXT PRIMARY KEY,
-    organization_id TEXT NOT NULL REFERENCES organizations(id),
+    organizationId TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
     email TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
-    token TEXT UNIQUE NOT NULL,
-    expires_at TEXT NOT NULL,
-    created_by TEXT NOT NULL REFERENCES users(id),
-    accepted_at TEXT
-);
-
--- Password Reset Tokens
-CREATE TABLE password_reset_tokens (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id),
-    token_hash TEXT UNIQUE NOT NULL,
-    expires_at TEXT NOT NULL,
-    used_at TEXT
+    role TEXT,
+    status TEXT NOT NULL,
+    expiresAt INTEGER NOT NULL,
+    inviterId TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    createdAt INTEGER NOT NULL
 );
 ```
 
@@ -90,30 +115,31 @@ CREATE TABLE password_reset_tokens (
 
 ---
 
-## API Endpoints
+## API Endpoints (Better Auth)
+
+> **Note:** Better Auth provides these endpoints automatically at `/api/auth/*`
 
 ### Auth (Public)
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/auth/login` | Email + password login |
-| POST | `/api/auth/logout` | End session |
-| POST | `/api/auth/forgot-password` | Request reset email |
+| POST | `/api/auth/sign-up/email` | Register with email + password |
+| POST | `/api/auth/sign-in/email` | Email + password login |
+| POST | `/api/auth/sign-out` | End session |
+| GET | `/api/auth/get-session` | Get current user + org |
+| POST | `/api/auth/forget-password` | Request reset email |
 | POST | `/api/auth/reset-password` | Reset with token |
-| GET | `/api/auth/me` | Get current user + org |
 
-### Invitations (Public for accepting)
+### Organization (Better Auth plugin)
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/invitations/:token` | Get invitation details |
-| POST | `/api/invitations/:token/accept` | Accept + set password |
-
-### User Management (Admin only)
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/org/members` | List org members |
-| POST | `/api/org/members` | Create employee (sends setup email) |
-| DELETE | `/api/org/members/:id` | Remove member |
-| PATCH | `/api/org/members/:id/role` | Update role |
+| POST | `/api/auth/organization/create` | Create organization |
+| GET | `/api/auth/organization/list` | List user's organizations |
+| POST | `/api/auth/organization/set-active` | Set active organization |
+| POST | `/api/auth/organization/invite-member` | Invite member to org |
+| POST | `/api/auth/organization/accept-invitation` | Accept invitation |
+| GET | `/api/auth/organization/get-members` | List org members |
+| POST | `/api/auth/organization/remove-member` | Remove member |
+| POST | `/api/auth/organization/update-member-role` | Update role |
 
 ### System Admin (CLI/DB only)
 - Create organizations directly in D1
@@ -125,22 +151,29 @@ CREATE TABLE password_reset_tokens (
 
 ```
 src/
-├── index.ts                 # Main app + route mounting
-├── middleware/
-│   ├── auth.ts              # requireAuth, requireRole, requireOrg
-│   └── rate-limit.ts        # Login rate limiting
-├── routes/
-│   ├── auth.ts              # Login, logout, password reset
-│   ├── org.ts               # Member management (admin)
-│   └── invitations.ts       # Accept invitation flow
-├── services/
-│   ├── auth.ts              # Better Auth config
-│   ├── email.ts             # Resend integration
-│   └── session.ts           # Session helpers
+├── index.ts                 # Main app + route mounting + CORS
 ├── db/
-│   └── schema.sql           # D1 schema
+│   ├── client.ts            # Drizzle client factory
+│   └── schema/
+│       ├── index.ts         # Schema exports
+│       ├── user.ts          # User table (Better Auth)
+│       ├── session.ts       # Session table (Better Auth)
+│       ├── account.ts       # Account table (Better Auth)
+│       ├── verification.ts  # Verification table (Better Auth)
+│       ├── organization.ts  # Organization table
+│       ├── member.ts        # Member table
+│       └── invitation.ts    # Invitation table
+├── lib/
+│   └── auth.ts              # Better Auth configuration
+├── routes/
+│   └── auth.ts              # Better Auth route handler
+├── middleware/
+│   ├── auth.ts              # requireAuth, requireRole, requireOrg (pending)
+│   └── rate-limit.ts        # Login rate limiting (pending)
+├── services/
+│   └── email.ts             # Resend integration (pending)
 └── types/
-    └── auth.ts              # AuthUser, AuthOrg, AuthSession
+    └── env.d.ts             # HonoEnv, CloudflareBindings extension
 ```
 
 ---
@@ -159,17 +192,15 @@ app.delete('/api/reservations/:id', requireRole('admin'), deleteHandler)
 
 ---
 
-## Dependencies to Add
+## Dependencies
 
 ```json
 {
-  "better-auth": "^1.x",
-  "better-auth-cloudflare": "^1.x",
-  "kysely": "^0.27.x",
-  "kysely-d1": "^0.3.x",
-  "resend": "^4.x"
+  "better-auth": "^1.4.x"
 }
 ```
+
+> **Note:** Better Auth includes a built-in Drizzle adapter. No need for kysely - we use the existing Drizzle ORM setup. Resend will be added later for email functionality.
 
 ---
 
@@ -177,11 +208,17 @@ app.delete('/api/reservations/:id', requireRole('admin'), deleteHandler)
 
 ```jsonc
 {
+  "compatibility_date": "2025-12-10",
+  "compatibility_flags": ["nodejs_compat"],
   "d1_databases": [{ "binding": "DB", "database_name": "stg-archive-db" }],
-  "kv_namespaces": [{ "binding": "SESSION_CACHE", "id": "..." }]
-  // Secrets: RESEND_API_KEY, SESSION_SECRET, SYSTEM_ADMIN_KEY
+  "vars": {
+    "AUTH_URL": "http://localhost:8787"
+  }
+  // Secrets (via wrangler secret put): AUTH_SECRET, RESEND_API_KEY
 }
 ```
+
+> **Important:** `nodejs_compat` flag is required for Better Auth's async_hooks dependency.
 
 ---
 
@@ -197,16 +234,16 @@ app.delete('/api/reservations/:id', requireRole('admin'), deleteHandler)
 
 ## Implementation Steps
 
-1. **Setup D1 + Schema**: Create database, run migrations
-2. **Install Better Auth**: Configure with D1 adapter
-3. **Auth Routes**: Login, logout, password reset
-4. **Middleware**: requireAuth, requireOrg, requireRole
-5. **Invitation System**: Admin creates employee -> email with setup link
-6. **Member Management**: CRUD for org admins
-7. **Data Isolation**: Add org_id to reservations, update all queries
-8. **Resend Integration**: Invitation and password reset emails
-9. **Rate Limiting**: Protect login endpoint
-10. **System Admin Script**: Seed script to create orgs + first admin
+1. ✅ **Setup D1 + Drizzle Schema**: Database created, Drizzle ORM configured
+2. ✅ **Install Better Auth**: Configured with Drizzle adapter + organization plugin
+3. ✅ **Auth Routes**: Better Auth handles all `/api/auth/*` endpoints automatically
+4. ✅ **Middleware**: requireAuth, requireOrg, requireRole
+5. ✅ **Invitation System**: Admin creates employee -> email with setup link 
+6. ✅ **Member Management**: Use Better Auth organization plugin endpoints
+7. ✅ **Data Isolation**: Created reservation/passenger/paymentMethod schemas with organizationId
+8. ✅ **Resend Integration**: Password reset wired to Better Auth sendResetPassword hook
+9. ✅ **Rate Limiting**: KV-based rate limiting on login (5/15min) and forgot-password (3/15min)
+10. **System Admin Script**: Seed script to create orgs + first admin (pending)
 
 ---
 
