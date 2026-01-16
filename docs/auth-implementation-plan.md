@@ -239,10 +239,10 @@ app.delete('/api/reservations/:id', requireRole('admin'), deleteHandler)
 3. ✅ **Auth Routes**: Better Auth handles all `/api/auth/*` endpoints automatically
 4. ✅ **Middleware**: requireAuth, requireOrg, requireRole
 5. ✅ **Invitation System**: Admin creates employee -> email with setup link 
-6. **Member Management**: Use Better Auth organization plugin endpoints (pending)
-7. **Data Isolation**: Add org_id to reservations, update all queries (pending)
-8. **Resend Integration**: Invitation and password reset emails (pending)
-9. **Rate Limiting**: Protect login endpoint (pending)
+6. ✅ **Member Management**: Use Better Auth organization plugin endpoints
+7. ✅ **Data Isolation**: Created reservation/passenger/paymentMethod schemas with organizationId
+8. ✅ **Resend Integration**: Password reset wired to Better Auth sendResetPassword hook
+9. ✅ **Rate Limiting**: KV-based rate limiting on login (5/15min) and forgot-password (3/15min)
 10. **System Admin Script**: Seed script to create orgs + first admin (pending)
 
 ---

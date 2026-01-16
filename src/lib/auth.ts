@@ -2,7 +2,11 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization } from "better-auth/plugins";
 import { createDb } from "../db/client";
-import { getEmailConfig, sendInvitation } from "../services/email";
+import {
+	getEmailConfig,
+	sendInvitation,
+	sendPasswordReset,
+} from "../services/email";
 
 export function createAuth(env: CloudflareBindings) {
 	const db = createDb(env.DB);
@@ -17,6 +21,11 @@ export function createAuth(env: CloudflareBindings) {
 		trustedOrigins: [env.FRONTEND_URL || "http://localhost:5173"],
 		emailAndPassword: {
 			enabled: true,
+			sendResetPassword: async ({ user, url }) => {
+				if (emailConfig) {
+					await sendPasswordReset(emailConfig, user.email, url);
+				}
+			},
 		},
 		session: {
 			expiresIn: 60 * 60 * 24 * 7, // 7 days

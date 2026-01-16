@@ -12,6 +12,13 @@
 			"migrations_dir": "db/migrations"
 		}
 	],
+	"kv_namespaces": [
+		{
+			"binding": "RATE_LIMIT_KV",
+			"id": "3209465dce71463599b05b13ddb4cbaf",
+			"preview_id": "939fa89a0dae4cf0b3624da7238ee8f5"
+		}
+	],
 	"vars": {
 		"AUTH_URL": "http://localhost:8787",
 		"FRONTEND_URL": "http://localhost:5173",

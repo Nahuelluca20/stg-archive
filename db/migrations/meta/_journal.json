@@ -8,6 +8,13 @@
       "when": 1768080954238,
       "tag": "0000_yummy_shard",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1768522058638,
+      "tag": "0001_modern_fallen_one",
+      "breakpoints": true
     }
   ]
 }
